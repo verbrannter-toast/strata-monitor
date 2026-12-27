@@ -162,7 +162,7 @@ Item {
         }
         switch (source.state) {
         case "idle":
-            return "sleep";
+            return "pending";
         case "reading":
             return "menu_book";
         case "generating":
