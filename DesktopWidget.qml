@@ -162,9 +162,9 @@ Item {
         }
         switch (source.state) {
         case "idle":
-            return "hourglass_empty";
+            return "sleep";
         case "reading":
-            return "download";
+            return "menu_book";
         case "generating":
             return "edit";
         default:
