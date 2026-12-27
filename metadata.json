@@ -1,8 +1,8 @@
 {
   "id": "strata-monitor",
   "name": "Strata Monitor",
-  "description": "A desktop card that watches your local Strata inference server: live state, tokens per second, context fill, cache hit rate, draft acceptance and free VRAM.",
-  "version": "0.1.0",
+  "description": "A desktop card that watches your local Strata inference server: a ring for the context fill, a glyph for the model's state, tokens per second and cache hit rate - in the card's own corner, draggable.",
+  "version": "0.2.0",
   "type": "quickshell",
   "category": "widgets",
   "author": {

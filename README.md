@@ -1,30 +1,30 @@
 # Strata Monitor
 
 A Caelestia desktop widget that keeps an eye on your local Strata inference
-server, right on the desktop: live request state, tokens per second, context
-fill, cache hit rate, draft acceptance and free VRAM — in a small card you can
-drag anywhere.
+server, right on the desktop: a ring for the context fill, a glyph for what
+the model is doing, tokens per second and cache statistics — in a small card
+you can drag anywhere.
 
 <!-- TODO: add a screenshot here (screenshots/card.png) before opening the PR. -->
 
 ## What it shows
 
-- **Status dot + model name** — green when the server is idle and reachable,
-  the theme accent while a request is in flight, amber when the server is
-  stopped or rejected the key.
-- **tok/s** — the live generation speed while generating; the average of the
-  recent requests otherwise.
+- **Context ring** — the current (or last) prompt's tokens against the model's
+  context limit, drawn as a round bar that fills like a battery does, e.g.
+  `35.8% · 187.7K / 512.0K` beside it. The ring turns to the warning colour
+  past 85% (tweak `fullBarAt`).
+- **State glyph in the ring** — `hourglass_empty` while the model waits,
+  `download` while it reads the prompt in, `edit` while it writes tokens,
+  `sync` while connecting, `error` when the server is stopped or rejected the
+  key. Green while idle, the theme accent while working, amber when the
+  context runs full or the server is away.
+- **Model name + tok/s** — the live generation speed while generating; the
+  average of the recent requests otherwise.
 - **State line** — `idle`, or `generating · answering`,
   `reading · reading the prompt`, `writing a tool call: …` and the other
   phases Strata reports.
-- **Context bar** — the current (or last) prompt's tokens against the model's
-  context limit, e.g. `39.5K / 512K`. The bar turns to the warning colour
-  past 85% (tweak `fullBarAt`).
-- **Live row** — tokens generated, elapsed seconds, queue depth while busy;
-  the last response's size and duration while idle.
 - **Detail row** (toggleable) — cache hit rate, draft acceptance and prefill
   speed, averaged over the recent requests.
-- **Footer** — free VRAM, engine version and KV quantisation.
 
 When the server is unreachable the card explains itself instead of vanishing
 (`Server unreachable`, `Server rejected the API key`, `No Strata server
@@ -74,9 +74,10 @@ The top of `DesktopWidget.qml` has a "Tweak these" block:
 - `alignRight` / `alignBottom` / `edgeMargin` / `verticalMargin` — the default
   corner and its margins.
 - `cardWidth`, `padding` — the card's shape.
+- `ringSize`, `ringThickness`, `ringGap` — the context ring's shape.
 - `onlyFirstScreen` — set `false` to show the card on every monitor.
-- `fullBarAt`, `healthyColour`, `awayColour` — the context bar's warning point
-  and the status dot's colours.
+- `fullBarAt`, `healthyColour`, `awayColour` — the ring's warning point and
+  the idle / away colours.
 
 Just above it, the `theme*` colour properties map the shell's Material palette
 onto the names the widget uses; change them there to restyle the whole card.
@@ -84,7 +85,8 @@ onto the names the widget uses; change them there to restyle the whole card.
 `StrataSource.qml` is the data engine on its own (discovery, polling, the
 derived readings), so the widget file stays about drawing. The `qmldir` lists
 it as the plugin's one shared type; `DesktopWidget.qml` reaches the shell's
-palette through `import qs.services`, the same way the other store widgets do.
+palette, font tokens and icon component the same way the other store widgets
+do (`import qs.services`, `Caelestia.Config`, `qs.components`).
 
 ## Install / test
 

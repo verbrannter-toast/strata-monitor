@@ -2,14 +2,19 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell
 import QtCore
+import Caelestia.Config
+import qs.components
 import qs.services
 import "."
 
-// Desktop widget: a small card that watches the local Strata inference
-// server - live state, tokens per second, context fill, cache and draft
-// statistics - and explains itself when the server is stopped.
+// Desktop widget: a ring card that watches the local Strata inference
+// server. The ring is the model's context usage - a round bar that fills
+// like a battery does - and the glyph inside it says what the model is
+// doing right now: waiting, reading the prompt, or writing tokens. Beside
+// it sit the model name, the current speed and the numbers behind the ring.
 //
 // - Drag the card to move it; the position is remembered.
 //   Double-click the card to put it back to its default corner.
@@ -41,14 +46,21 @@ Item {
     readonly property bool alignBottom: false
     readonly property int edgeMargin: 32        // distance from the left/right edge
     readonly property int verticalMargin: 72    // distance from top/bottom (clears the bar)
-    readonly property int padding: 14           // same space on all four sides of the card
-    readonly property int cardWidth: 330        // fixed width; the height follows the rows
+    readonly property int padding: 12           // same space on all four sides of the card
+    readonly property int cardWidth: 300        // fixed width; the height follows the content
+    readonly property int ringSize: 76          // diameter of the context ring
+    readonly property int ringThickness: 7      // stroke width of the ring
+    readonly property int ringGap: 14           // space between the ring and the text column
     readonly property bool onlyFirstScreen: true // show on one monitor only
-    readonly property real fullBarAt: 0.85      // context fraction above which the bar warns
+    readonly property real fullBarAt: 0.85      // context fraction above which the ring warns
     readonly property color healthyColour: "#22c55e"
     readonly property color awayColour: "#f59e0b"
     // ---------------------------------------------------------------------
 
+    // Glyphs are fonts, so they are sized in points (96 dpi: 1 px = 0.75 pt).
+    // The font box carries padding the ink does not, so half the ring is a
+    // little smaller than the artwork's 0.6 box - the controller-battery rule.
+    readonly property font glyphFont: Tokens.font.icon.size(Math.round(ringSize * 0.5 * 0.75)).build()
 
     StrataSource {
         id: source
@@ -138,20 +150,41 @@ Item {
         return (x * 100).toFixed(1) + "%";
     }
 
-    function fmtMemory(mib: real): string {
-        if (mib >= 1024)
-            return (mib / 1024).toFixed(1) + " GiB";
-        return Math.round(mib) + " MiB";
-    }
-
     // ---- Status ----------------------------------------------------------
 
-    readonly property color dotColour: {
+    // The glyph inside the ring: what the model is doing right now, or why
+    // it is not. Reading pulls the prompt in, writing pushes tokens out.
+    readonly property string stateGlyph: {
         if (!source.connected) {
             if (source.status === "pending")
-                return root.themeSubtle;
-            return root.awayColour;
+                return "sync";
+            return "error";
         }
+        switch (source.state) {
+        case "idle":
+            return "hourglass_empty";
+        case "reading":
+            return "download";
+        case "generating":
+            return "edit";
+        default:
+            return "auto_awesome";
+        }
+    }
+
+    // One tone for the ring and its glyph: the accent while the model works,
+    // green while it waits, amber when the context runs full - or when the
+    // server has gone quiet.
+    readonly property bool ringWarn: !source.connected && source.status !== "pending"
+        || (source.connected && source.contextFill > root.fullBarAt)
+    readonly property color ringColour: {
+        if (!source.connected)
+            return source.status === "pending" ? root.themeSubtle : root.awayColour;
+        return root.ringWarn ? root.themeWarn : root.themeAccent;
+    }
+    readonly property color glyphColour: {
+        if (!source.connected)
+            return source.status === "pending" ? root.themeSubtle : root.awayColour;
         return source.busy ? root.themeAccent : root.healthyColour;
     }
 
@@ -183,7 +216,7 @@ Item {
         return source.lastError !== "" ? source.lastError : "Is Strata running?";
     }
 
-    // The context fraction, eased so the bar glides between readings.
+    // The context fraction, eased so the ring glides between readings.
     property real shownFill: source.contextFill
     Behavior on shownFill {
         NumberAnimation {
@@ -236,125 +269,112 @@ Item {
             x: root.padding
             y: root.padding
             width: root.cardWidth - root.padding * 2
-            spacing: 8
+            spacing: 10
 
-            // Header: status dot, model name, speed.
+            // The ring, and the column of facts beside it.
             RowLayout {
-                id: headerRow
                 width: parent.width
-                spacing: 8
+                spacing: root.ringGap
 
-                Rectangle {
-                    id: dot
+                Item {
+                    id: ringArea
 
-                    Layout.preferredWidth: 10
-                    Layout.preferredHeight: 10
-                    radius: 5
-                    color: root.dotColour
+                    Layout.preferredWidth: root.ringSize
+                    Layout.preferredHeight: root.ringSize
+                    Layout.alignment: Qt.AlignVCenter
 
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: 300
+                    Shape {
+                        id: ring
+
+                        width: root.ringSize
+                        height: root.ringSize
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        preferredRendererType: Shape.CurveRenderer
+
+                        ShapePath {
+                            strokeColor: root.themeTrack
+                            strokeWidth: root.ringThickness
+                            fillColor: "transparent"
+
+                            PathAngleArc {
+                                centerX: ring.width / 2
+                                centerY: ring.height / 2
+                                radiusX: (ring.width - root.ringThickness) / 2
+                                radiusY: (ring.height - root.ringThickness) / 2
+                                startAngle: -90
+                                sweepAngle: 360
+                            }
+                        }
+
+                        ShapePath {
+                            strokeColor: root.ringColour
+                            strokeWidth: root.ringThickness
+                            fillColor: "transparent"
+                            capStyle: ShapePath.RoundCap
+
+                            PathAngleArc {
+                                centerX: ring.width / 2
+                                centerY: ring.height / 2
+                                radiusX: (ring.width - root.ringThickness) / 2
+                                radiusY: (ring.height - root.ringThickness) / 2
+                                startAngle: -90
+                                // shownFill is already eased above, so the arc glides.
+                                sweepAngle: Math.max(0.5, Math.min(359.9, 360 * root.shownFill))
+                            }
                         }
                     }
-                }
 
-                Text {
-                    id: modelText
-
-                    Layout.fillWidth: true
-                    text: source.model !== "" ? source.model : "Strata"
-                    color: root.themeSecondary
-                    font.pixelSize: 14
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    id: speedText
-
-                    Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
-                    text: source.connected && source.tokPerSec > 0
-                        ? root.fmtRate(source.tokPerSec) + " tok/s"
-                        : "—"
-                    color: root.themeAccent
-                    font.pixelSize: 16
-                    font.bold: true
-                }
-            }
-
-            // State line: what the server is doing, or why it is not.
-            Text {
-                id: stateText
-
-                width: parent.width
-                text: root.statusText
-                color: root.themeSubtle
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-
-            // Context fill: how much of the model's context the prompt uses.
-            RowLayout {
-                id: contextRow
-
-                width: parent.width
-                spacing: 8
-                visible: source.connected
-
-                Item {
-                    id: barArea
-
-                    Layout.preferredWidth: 180
-                    Layout.preferredHeight: 8
-
-                    Rectangle {
-                        id: barTrack
-
-                        anchors.fill: parent
-                        radius: 4
-                        color: root.themeTrack
-                    }
-
-                    Rectangle {
-                        id: barFill
-
-                        height: parent.height
-                        // Width follows shownFill, which is already eased below.
-                        width: barTrack.width * root.shownFill
-                        radius: 4
-                        color: source.contextFill > root.fullBarAt ? root.themeWarn : root.themeAccent
+                    // What the model is doing, drawn in the middle of the ring.
+                    MaterialIcon {
+                        anchors.centerIn: ring
+                        text: root.stateGlyph
+                        color: root.glyphColour
+                        fill: 1
+                        fontStyle: root.glyphFont
                     }
                 }
 
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                Text {
-                    id: contextText
-
+                ColumnLayout {
                     Layout.alignment: Qt.AlignVCenter
-                    text: source.maxContext > 0
-                        ? root.fmtCount(source.promptTokens) + " / " + root.fmtCount(source.maxContext)
-                        : "context unknown"
-                    color: root.themeSubtle
-                    font.pixelSize: 12
+                    spacing: 3
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: source.model !== "" ? source.model : "Strata"
+                        color: root.themeSecondary
+                        font.pixelSize: 14
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        text: source.connected && source.tokPerSec > 0
+                            ? root.fmtRate(source.tokPerSec) + " tok/s"
+                            : "—"
+                        color: root.themeAccent
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.statusText
+                        color: root.themeSubtle
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: source.connected
+                        text: source.maxContext > 0
+                            ? root.fmtPercent(source.contextFill) + " · " + root.fmtCount(source.promptTokens) + " / " + root.fmtCount(source.maxContext)
+                            : "context unknown"
+                        color: root.themeSubtle
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
                 }
-            }
-
-            // Live row: what the current (or last) request produced.
-            Text {
-                id: liveRow
-
-                width: parent.width
-                visible: source.connected && (source.busy || source.generatedTokens > 0)
-                text: source.busy
-                    ? root.fmtCount(source.generatedTokens) + " generated · " + source.elapsedSeconds.toFixed(1) + "s · queue " + source.queueDepth
-                    : "last response: " + root.fmtCount(source.generatedTokens) + " tokens · " + source.elapsedSeconds.toFixed(1) + "s"
-                color: root.themeSubtle
-                font.pixelSize: 11
-                elide: Text.ElideRight
             }
 
             // Detail row (optional): cache and draft statistics.
@@ -376,28 +396,6 @@ Item {
                 }
                 color: root.themeSubtle
                 font.pixelSize: 11
-                elide: Text.ElideRight
-            }
-
-            // Footer: engine facts that do not change request to request.
-            Text {
-                id: footerRow
-
-                width: parent.width
-                visible: source.connected
-                    && (source.vramFreeMib >= 0 || source.engineVersion !== "" || source.kvQuant !== "")
-                text: {
-                    const parts = [];
-                    if (source.vramFreeMib >= 0)
-                        parts.push(root.fmtMemory(source.vramFreeMib) + " VRAM free");
-                    if (source.engineVersion !== "")
-                        parts.push("engine " + source.engineVersion);
-                    if (source.kvQuant !== "")
-                        parts.push("kv " + source.kvQuant);
-                    return parts.join(" · ");
-                }
-                color: root.themeSubtle
-                font.pixelSize: 10
                 elide: Text.ElideRight
             }
 
